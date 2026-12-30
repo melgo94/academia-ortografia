@@ -114,7 +114,7 @@ button{border-radius:12px;background:linear-gradient(115deg,#1746a2,#3679f6);box
 <div id="finished" class="panel hidden"></div>
 </section>
 <section id="profesor" class="hidden">
-<div class="panel" id="teacherLogin"><h2>Acceso del profesor</h2><p class="muted">Introduce la contraseña para consultar los resultados del alumnado.</p><div class="field" style="max-width:320px"><label for="teacherPassword">CONTRASEÑA</label><input id="teacherPassword" type="password" inputmode="text" autocomplete="current-password" enterkeyhint="go" placeholder="Contraseña"></div><p id="teacherError" class="hidden" style="color:#c34444;margin:8px 0">Contraseña incorrecta. Inténtalo de nuevo.</p><br><button id="teacherUnlock">Entrar</button></div>
+<div class="panel" id="teacherLogin"><h2>Acceso del profesor</h2><p class="muted">Introduce la contraseña para consultar los resultados del alumnado.</p><div class="field" style="max-width:320px"><label for="teacherPassword">CONTRASEÑA</label><input id="teacherPassword" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go" placeholder="Contraseña"></div><p id="teacherError" class="hidden" style="color:#c34444;margin:8px 0">Contraseña incorrecta. Inténtalo de nuevo.</p><br><button id="teacherUnlock">Entrar</button></div>
 <div id="teacherContent" class="hidden">
 <div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h2>Panel del profesor</h2><button class="secondary" id="teacherLogout">Cerrar sesión</button></div><p class="muted">Aquí se muestran exclusivamente los intentos de examen enviados a la base de datos compartida. Las sesiones de entrenamiento nunca se registran.</p>
 <div class="stats" id="stats"></div><br>
@@ -154,14 +154,14 @@ if(BANK_ERRORS.length){console.error("Auditoría del banco:",BANK_ERRORS);}
 function shuffle(arr){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 let teacherAuthenticated=false;
-let teacherApiKey="";
 let remoteRecords=[];
 const API_URL="https://academia-api.carlos-melsal.workers.dev/";
-function showTab(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));$('alumno').classList.toggle('hidden',tab!=='alumno');$('profesor').classList.toggle('hidden',tab!=='profesor');if(tab==='profesor'){if(teacherAuthenticated){$('teacherLogin').classList.add('hidden');$('teacherContent').classList.remove('hidden');renderResults();}else{$('teacherLogin').classList.remove('hidden');$('teacherContent').classList.add('hidden');$('teacherPassword').value='';$('teacherError').classList.add('hidden');}}else{teacherAuthenticated=false;teacherApiKey='';$('teacherLogin').classList.remove('hidden');$('teacherContent').classList.add('hidden');}}
-async function unlockTeacher(){const candidate=$('teacherPassword').value;if(!candidate){$('teacherError').classList.remove('hidden');return;}const button=$('teacherUnlock');button.disabled=true;button.textContent='Comprobando…';try{const response=await fetch(API_URL+'?action=list',{method:'GET',headers:{'X-Teacher-Key':candidate}});const data=await response.json();if(!response.ok||!data.success)throw new Error('Contraseña incorrecta o servicio no disponible');teacherApiKey=candidate;teacherAuthenticated=true;remoteRecords=Array.isArray(data.records)?data.records:[];$('teacherLogin').classList.add('hidden');$('teacherContent').classList.remove('hidden');$('teacherError').classList.add('hidden');$('teacherPassword').value='';renderResults();}catch(error){teacherApiKey='';teacherAuthenticated=false;$('teacherError').textContent=error.message;$('teacherError').classList.remove('hidden');$('teacherPassword').select();}finally{button.disabled=false;button.textContent='Entrar';}}
+const TEACHER_KEY="321456";
+function showTab(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));$('alumno').classList.toggle('hidden',tab!=='alumno');$('profesor').classList.toggle('hidden',tab!=='profesor');if(tab==='profesor'){if(teacherAuthenticated){$('teacherLogin').classList.add('hidden');$('teacherContent').classList.remove('hidden');renderResults();}else{$('teacherLogin').classList.remove('hidden');$('teacherContent').classList.add('hidden');$('teacherPassword').value='';$('teacherError').classList.add('hidden');}}else{teacherAuthenticated=false;$('teacherLogin').classList.remove('hidden');$('teacherContent').classList.add('hidden');}}
+function unlockTeacher(){if($('teacherPassword').value==='321456'){teacherAuthenticated=true;$('teacherLogin').classList.add('hidden');$('teacherContent').classList.remove('hidden');$('teacherError').classList.add('hidden');$('teacherPassword').value='';renderResults();}else{$('teacherError').classList.remove('hidden');$('teacherPassword').select();}}
 $('teacherUnlock').addEventListener('click',unlockTeacher);
 $('teacherPassword').addEventListener('keydown',e=>{if(e.key==='Enter')unlockTeacher();});
-$('teacherLogout').addEventListener('click',()=>{teacherAuthenticated=false;teacherApiKey='';remoteRecords=[];$('teacherContent').classList.add('hidden');$('teacherLogin').classList.remove('hidden');$('teacherPassword').value='';});
+$('teacherLogout').addEventListener('click',()=>{teacherAuthenticated=false;$('teacherContent').classList.add('hidden');$('teacherLogin').classList.remove('hidden');$('teacherPassword').value='';});
 document.addEventListener('click',e=>{
   const tab=e.target.closest && e.target.closest('.tab[data-tab]');
   if(tab){e.preventDefault();showTab(tab.dataset.tab);}
@@ -299,7 +299,7 @@ function getRecords(){try{return JSON.parse(localStorage.getItem('orthoResults')
 async function renderResults(){
   $('results').innerHTML='<tr><td colspan="9">Cargando resultados de la base de datos…</td></tr>';
   try{
-    const response=await fetch(API_URL+'?action=list',{method:'GET',headers:{'X-Teacher-Key':teacherApiKey}});
+    const response=await fetch(API_URL+'?action=list',{method:'GET',headers:{'X-Teacher-Key':TEACHER_KEY}});
     const data=await response.json();
     if(!response.ok||!data.success) throw new Error(data.error||'No se pudieron consultar los resultados');
     remoteRecords=Array.isArray(data.records)?data.records:[];
