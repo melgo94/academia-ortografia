@@ -57,13 +57,13 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:20px}
 <section id="profesor" class="hidden">
 <div class="panel" id="teacherLogin"><h2>Acceso del profesor</h2><p class="muted">Introduce la contraseña para consultar los resultados del alumnado.</p><div class="field" style="max-width:320px"><label for="teacherPassword">CONTRASEÑA</label><input id="teacherPassword" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go" placeholder="Contraseña"></div><p id="teacherError" class="hidden" style="color:#c34444;margin:8px 0">Contraseña incorrecta. Inténtalo de nuevo.</p><br><button id="teacherUnlock">Entrar</button></div>
 <div id="teacherContent" class="hidden">
-<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h2>Panel del profesor</h2><button class="secondary" id="teacherLogout">Cerrar sesión</button></div><p class="muted">Aquí se guardan exclusivamente los intentos de examen, nunca las sesiones de entrenamiento. En esta versión los resultados quedan guardados en el ordenador donde se realiza cada examen.</p>
+<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h2>Panel del profesor</h2><button class="secondary" id="teacherLogout">Cerrar sesión</button></div><p class="muted">Aquí se muestran exclusivamente los intentos de examen enviados a la base de datos compartida. Las sesiones de entrenamiento nunca se registran.</p>
 <div class="stats" id="stats"></div><br>
 <div class="grid"><div class="field"><label>FILTRAR POR CURSO</label><select id="filterGrade"><option value="">Todos</option><option value="5">5.º</option><option value="6">6.º</option></select></div><div class="field"><label>BUSCAR ALUMNO/A</label><input id="filterName" placeholder="Nombre"></div></div><br>
 <div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Alumno/a</th><th>Curso</th><th>Tipo</th><th>Nota</th><th>Aciertos</th><th>% acertadas</th><th>Tiempo</th><th>Errores</th></tr></thead><tbody id="results"></tbody></table></div><br>
-<button id="csv">Descargar resultados CSV</button> <button class="secondary" id="clear">Borrar resultados de este dispositivo</button>
+<button id="csv">Descargar resultados CSV</button>
 </div>
-<div class="panel"><h3>Envío de resultados</h3><p class="muted">Solo se registran los exámenes: pruebas de bloque y examen general. El entrenamiento no genera registros ni informes.</p><div class="notice">Importante: como cada alumno utiliza su propio ordenador, esta versión guarda cada examen en ese ordenador. Para que todos los intentos aparezcan automáticamente en un único panel del profesor o lleguen a tu correo, será necesaria una conexión online compartida. Esa conexión aún no está configurada.</div></div>
+<div class="panel"><h3>Envío de resultados</h3><p class="muted">Solo se registran los exámenes: pruebas de bloque y examen general. El entrenamiento no genera registros ni informes.</p><div class="notice">Los exámenes se envían a una base de datos compartida. El panel del profesor consulta los resultados almacenados allí. Las sesiones de entrenamiento no se guardan.</div></div>
 </div>
 </section>
 </main><footer>Academia de Ortografía · Prototipo inicial · Los datos de esta versión permanecen en el navegador utilizado.</footer>
@@ -98,6 +98,9 @@ if(BANK_ERRORS.length){console.error("Auditoría del banco:",BANK_ERRORS);}
 function shuffle(arr){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 let teacherAuthenticated=false;
+let remoteRecords=[];
+const API_URL="https://academia-api.carlos-melsal.workers.dev/";
+const TEACHER_KEY="321456";
 function showTab(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));$('alumno').classList.toggle('hidden',tab!=='alumno');$('profesor').classList.toggle('hidden',tab!=='profesor');if(tab==='profesor'){if(teacherAuthenticated){$('teacherLogin').classList.add('hidden');$('teacherContent').classList.remove('hidden');renderResults();}else{$('teacherLogin').classList.remove('hidden');$('teacherContent').classList.add('hidden');$('teacherPassword').value='';$('teacherError').classList.add('hidden');}}else{teacherAuthenticated=false;$('teacherLogin').classList.remove('hidden');$('teacherContent').classList.add('hidden');}}
 function unlockTeacher(){if($('teacherPassword').value==='321456'){teacherAuthenticated=true;$('teacherLogin').classList.add('hidden');$('teacherContent').classList.remove('hidden');$('teacherError').classList.add('hidden');$('teacherPassword').value='';renderResults();}else{$('teacherError').classList.remove('hidden');$('teacherPassword').select();}}
 $('teacherUnlock').addEventListener('click',unlockTeacher);
@@ -186,21 +189,31 @@ async function finish(){
   $('again').addEventListener('click',()=>{$('finished').classList.add('hidden');$('studentHome').classList.remove('hidden');});
 }
 function getRecords(){try{return JSON.parse(localStorage.getItem('orthoResults')||'[]');}catch{return [];}}
-function renderResults(){
-  const all=getRecords(),gradeFilter=$('filterGrade').value,nameFilter=$('filterName').value.toLocaleLowerCase('es');
-  const filtered=all.filter(r=>(!gradeFilter||r.grade===gradeFilter)&&r.name.toLocaleLowerCase('es').includes(nameFilter));
-  const average=all.length?(all.reduce((sum,r)=>sum+r.note,0)/all.length).toFixed(1):'—';
-  const averagePercent=all.length?(all.reduce((sum,r)=>sum+(r.total?r.score/r.total*100:0),0)/all.length).toFixed(1):'—';
+async function renderResults(){
+  $('results').innerHTML='<tr><td colspan="9">Cargando resultados de la base de datos…</td></tr>';
+  try{
+    const response=await fetch(API_URL+'?action=list',{method:'GET',headers:{'X-Teacher-Key':TEACHER_KEY}});
+    const data=await response.json();
+    if(!response.ok||!data.success) throw new Error(data.error||'No se pudieron consultar los resultados');
+    remoteRecords=Array.isArray(data.records)?data.records:[];
+  }catch(error){
+    $('stats').innerHTML='';
+    $('results').innerHTML=`<tr><td colspan="9">No se han podido cargar los resultados del servidor: ${escapeHTML(error.message)}. Comprueba la conexión e inténtalo de nuevo.</td></tr>`;
+    return;
+  }
+  const all=remoteRecords,gradeFilter=$('filterGrade').value,nameFilter=$('filterName').value.toLocaleLowerCase('es');
+  const filtered=all.filter(r=>(!gradeFilter||String(r.grade)===gradeFilter)&&String(r.name||'').toLocaleLowerCase('es').includes(nameFilter));
+  const average=all.length?(all.reduce((sum,r)=>sum+Number(r.note||0),0)/all.length).toFixed(1):'—';
+  const averagePercent=all.length?(all.reduce((sum,r)=>sum+(r.total?Number(r.score)/Number(r.total)*100:0),0)/all.length).toFixed(1):'—';
   $('stats').innerHTML=`<div class="stat"><span class="muted">Pruebas guardadas</span><b>${all.length}</b></div><div class="stat"><span class="muted">Nota media</span><b>${average}</b></div><div class="stat"><span class="muted">% medio de aciertos</span><b>${averagePercent}%</b></div><div class="stat"><span class="muted">Alumnos distintos</span><b>${new Set(all.map(r=>r.name+'-'+r.grade)).size}</b></div><div class="stat"><span class="muted">Preguntas disponibles</span><b>${BANK.length}</b></div>`;
-  $('results').innerHTML=filtered.slice().reverse().map(r=>`<tr><td>${new Date(r.date).toLocaleString('es-ES')}</td><td>${escapeHTML(r.name)}</td><td>${r.grade}.º</td><td>${r.mode}</td><td><b>${r.note}/10</b></td><td>${r.score}/${r.total}</td><td><b>${r.total?Math.round(r.score/r.total*100):0}%</b></td><td>${r.seconds}s</td><td>${r.mistakes.length}</td></tr>`).join('')||'<tr><td colspan="9">Todavía no hay resultados guardados en este navegador.</td></tr>';
+  $('results').innerHTML=filtered.map(r=>`<tr><td>${new Date(r.date).toLocaleString('es-ES')}</td><td>${escapeHTML(r.name)}</td><td>${escapeHTML(r.grade)}.º</td><td>${escapeHTML(r.mode)}</td><td><b>${Number(r.note).toFixed(1)}/10</b></td><td>${r.score}/${r.total}</td><td><b>${r.total?Math.round(r.score/r.total*100):0}%</b></td><td>${r.seconds||0}s</td><td>${Array.isArray(r.mistakes)?r.mistakes.length:0}</td></tr>`).join('')||'<tr><td colspan="9">Todavía no hay exámenes guardados en la base de datos.</td></tr>';
 }
 $('filterGrade').addEventListener('change',renderResults);$('filterName').addEventListener('input',renderResults);
 $('csv').addEventListener('click',()=>{
-  const records=getRecords();const rows=[['fecha','alumno','curso','tipo','nota_sobre_10','aciertos','total_preguntas','porcentaje_aciertos','tiempo_segundos','numero_errores','detalle_errores'],...records.map(r=>[r.date,r.name,r.grade,r.mode,r.note,r.score,r.total,r.total?Math.round(r.score/r.total*100):0,r.seconds,r.mistakes.length,r.mistakes.map(m=>`${m.topic}: ${m.prompt} | respondió: ${m.selected} | correcta: ${m.correct}`).join(' || ')])];
-  const csv=rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\n');
+  const records=remoteRecords;const rows=[['fecha','alumno','curso','tipo','nota_sobre_10','aciertos','total_preguntas','porcentaje_aciertos','tiempo_segundos','numero_errores','detalle_errores'],...records.map(r=>[r.date,r.name,r.grade,r.mode,r.note,r.score,r.total,r.total?Math.round(r.score/r.total*100):0,r.seconds,(r.mistakes||[]).length,(r.mistakes||[]).map(m=>`${m.topic}: ${m.prompt} | respondió: ${m.selected} | correcta: ${m.correct}`).join(' || ')])];
+  const csv=rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n');
   const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='resultados_ortografia.csv';a.click();URL.revokeObjectURL(url);
 });
-$('clear').addEventListener('click',()=>{if(confirm('¿Seguro que quieres borrar todos los resultados guardados en este navegador?')){localStorage.removeItem('orthoResults');renderResults();}});
 // Deja constancia de la auditoría en consola y avisa si el banco no supera sus comprobaciones.
 console.info(`Banco cargado: ${BANK.length} preguntas. Auditoría estructural: ${BANK_ERRORS.length?'NO SUPERADA':'superada'}.`);
 </script></body></html>
